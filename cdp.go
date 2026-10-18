@@ -194,5 +194,5 @@ func (c *Client) Start() error  { return c.click(`button[aria-label="Start voice
 func (c *Client) Hangup() error { return c.click(`button[aria-label="Hang up"]`) }
 func (c *Client) Clear() error {
 	// Native setters trigger React's input handler without Enter or Send.
-	return c.Eval(`(()=>{for(const e of document.querySelectorAll('textarea,[contenteditable="true"]')){if(!e.getClientRects().length)continue;if(e.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'')}else{e.textContent=''}e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward',data:null}))}return true})()`, nil)
+	return c.Eval(`(()=>{for(const e of [...document.querySelectorAll('textarea,[contenteditable="true"]')].filter(e=>e.getClientRects().length).slice(-1)){if(e.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'')}else{e.textContent=''}e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward',data:null}))}return true})()`, nil)
 }
