@@ -30,6 +30,8 @@ go build -o ~/bin/grokcdp ./cmd/grokcdp
   then clears the composer. This verifies UI state only.
 - `grokcdp status [--json]`: cdp_up, app_version, selected_bot, live,
   composer_length and bots. No audio or phone state.
+- `grokcdp probe`: read-only CDP report of visible audio-input devices and
+  microphone permission; it never calls `getUserMedia`.
 - `grokcdp selftest`: non-invasive selector and loopback listener checks.
 - `grokcdp voice <bot> [--json]`: unique case-insensitive prefix; safely ends
   any existing live session, selects the bot, starts live voice, then executes

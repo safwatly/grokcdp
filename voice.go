@@ -159,3 +159,12 @@ func (c *Client) Status() (map[string]any, error) {
 	s, e := c.Snapshot()
 	return map[string]any{"cdp_up": e == nil, "app_version": c.Version, "selected_bot": s.SelectedBot, "live": s.Live, "composer_length": s.ComposerLength, "bots": s.Bots}, e
 }
+
+// MediaProbe reports the renderer's visible audio-input devices and its
+// microphone permission without opening a capture stream. It is deliberately
+// read-only so it is safe to run while diagnosing a voice-start failure.
+func (c *Client) MediaProbe() (map[string]any, error) {
+	var v map[string]any
+	e := c.Eval(`(async()=>{const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput').map(d=>({kind:d.kind,deviceId:d.deviceId,label:d.label,groupId:d.groupId}));let microphone='unsupported';try{microphone=(await navigator.permissions.query({name:'microphone'})).state}catch(_){}return {secure_context:isSecureContext,media_devices:devices,microphone_permission:microphone}})()`, &v)
+	return v, e
+}

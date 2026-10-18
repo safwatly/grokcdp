@@ -18,11 +18,12 @@ import (
 const Endpoint = "http://127.0.0.1:9230"
 
 type Client struct {
-	conn    *websocket.Conn
-	id      int
-	session string
-	Version string
-	Guard   func() error
+	conn      *websocket.Conn
+	id        int
+	session   string
+	Version   string
+	Guard     func() error
+	mediaLogs []string
 }
 
 func Open() (*Client, error) {
@@ -95,11 +96,17 @@ func (c *Client) call(method string, params any, out any) error {
 		}
 		var r struct {
 			ID     int
+			Method string
+			Params json.RawMessage
 			Result json.RawMessage
 			Error  json.RawMessage
 		}
 		if e = json.Unmarshal(b, &r); e != nil {
 			return e
+		}
+		if r.ID == 0 && r.Method != "" {
+			c.recordMediaLog(r.Method, r.Params)
+			continue
 		}
 		if r.ID != c.id {
 			continue
@@ -113,6 +120,31 @@ func (c *Client) call(method string, params any, out any) error {
 		return nil
 	}
 }
+
+// WatchMediaErrors enables CDP domains that surface renderer exceptions and
+// console errors. Only structural, media-related diagnostics are retained.
+func (c *Client) WatchMediaErrors() error {
+	if e := c.call("Runtime.enable", nil, nil); e != nil {
+		return e
+	}
+	return c.call("Log.enable", nil, nil)
+}
+
+func (c *Client) recordMediaLog(method string, params json.RawMessage) {
+	if method != "Runtime.exceptionThrown" && method != "Runtime.consoleAPICalled" && method != "Log.entryAdded" {
+		return
+	}
+	s := strings.ToLower(string(params))
+	for _, word := range []string{"getusermedia", "media", "microphone", "audio", "capture", "permission", "notallowed", "notfound", "abort", "constraint"} {
+		if strings.Contains(s, word) {
+			// Do not retain arbitrary console values: they may include page content.
+			c.mediaLogs = append(c.mediaLogs, method)
+			return
+		}
+	}
+}
+
+func (c *Client) MediaErrors() []string { return append([]string(nil), c.mediaLogs...) }
 func (c *Client) Eval(expression string, out any) error {
 	var r struct {
 		Result           struct{ Value json.RawMessage }

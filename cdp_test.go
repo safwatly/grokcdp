@@ -1,6 +1,9 @@
 package grokcdp
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestBotParsing(t *testing.T) {
 	if BotName("Suzie, Main Bot") != "Suzie" {
@@ -16,5 +19,15 @@ func TestBotParsing(t *testing.T) {
 	}
 	if _, e = Match(b, "missing"); e == nil {
 		t.Fatal("unknown allowed")
+	}
+}
+
+func TestMediaLogCollectionIsStructural(t *testing.T) {
+	c := &Client{}
+	c.recordMediaLog("Log.entryAdded", json.RawMessage(`{"entry":{"text":"getUserMedia failed"}}`))
+	c.recordMediaLog("Log.entryAdded", json.RawMessage(`{"entry":{"text":"unrelated page content"}}`))
+	got := c.MediaErrors()
+	if len(got) != 1 || got[0] != "Log.entryAdded" {
+		t.Fatalf("media logs = %#v", got)
 	}
 }

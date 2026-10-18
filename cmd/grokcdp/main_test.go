@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestUsageDoesNotContactApp(t *testing.T) {
-	for _, args := range [][]string{nil, {"unknown"}, {"status", "extra"}, {"live"}, {"live", "maybe"}, {"select"}, {"launch", "--restart"}} {
+	for _, args := range [][]string{nil, {"unknown"}, {"status", "extra"}, {"probe", "extra"}, {"live"}, {"live", "maybe"}, {"select"}, {"launch", "--restart"}} {
 		_, code, e := run(args)
 		if e == nil || code != 2 {
 			t.Errorf("%v: code=%d err=%v", args, code, e)

@@ -68,13 +68,13 @@ func run(args []string) (any, int, error) {
 		return voiceRun(args[1:])
 	}
 	if len(args) == 0 {
-		return nil, 2, errors.New("usage: grokcdp launch|bots|select <bot>|live on|off|status|selftest|voice")
+		return nil, 2, errors.New("usage: grokcdp launch|bots|select <bot>|live on|off|status|probe|selftest|voice")
 	}
 	cmd := args[0]
 	args = args[1:]
 	valid := false
 	switch cmd {
-	case "launch", "bots", "status", "selftest":
+	case "launch", "bots", "status", "probe", "selftest":
 		valid = len(args) == 0
 	case "select":
 		valid = len(args) == 1
@@ -106,6 +106,9 @@ func run(args []string) (any, int, error) {
 	switch cmd {
 	case "status":
 		v, e := c.Status()
+		return v, 3, e
+	case "probe":
+		v, e := c.MediaProbe()
 		return v, 3, e
 	case "bots":
 		s, e := c.Snapshot()
