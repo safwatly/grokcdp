@@ -196,8 +196,21 @@ func (c *Client) click(selector string) error {
 	return nil
 }
 func (c *Client) Select(b Bot) error {
+	if c.Guard != nil {
+		if e := c.Guard(); e != nil {
+			return e
+		}
+	}
 	id, _ := json.Marshal(b.ID)
-	return c.click("button[data-agent-id=" + string(id) + "]")
+	var found bool
+	e := c.Eval(`(()=>{const e=[...document.querySelectorAll('button[data-agent-id]')].find(e=>e.getAttribute('data-agent-id')===`+string(id)+`);if(!e||e.disabled||!e.getClientRects().length)return false;e.click();return true})()`, &found)
+	if e != nil {
+		return e
+	}
+	if !found {
+		return errors.New("bot control unavailable")
+	}
+	return nil
 }
 func (c *Client) Start() error  { return c.click(`button[aria-label="Start voice chat"]`) }
 func (c *Client) Hangup() error { return c.click(`button[aria-label="Hang up"]`) }
