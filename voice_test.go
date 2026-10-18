@@ -1,6 +1,9 @@
 package grokcdp
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestListenerLoopback(t *testing.T) {
 	for _, tc := range []struct {
@@ -38,5 +41,21 @@ func TestMutationLock(t *testing.T) {
 func TestBlankBot(t *testing.T) {
 	if _, e := Match([]Bot{{Name: "Suzie"}}, ""); e == nil {
 		t.Fatal("blank accepted")
+	}
+}
+
+func TestGuardBlocksEveryMutation(t *testing.T) {
+	sentinel := errors.New("health busy")
+	c := &Client{Guard: func() error { return sentinel }}
+	for _, op := range []struct {
+		name string
+		f    func() error
+	}{
+		{"select", func() error { return c.Select(Bot{ID: "bot"}) }},
+		{"clear", c.Clear}, {"start", c.Start}, {"hangup", c.Hangup},
+	} {
+		if e := op.f(); !errors.Is(e, sentinel) {
+			t.Errorf("%s: %v", op.name, e)
+		}
 	}
 }
