@@ -1,4 +1,4 @@
-package cdp
+package grokcdp
 
 import "testing"
 

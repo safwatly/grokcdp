@@ -1,0 +1,4 @@
+/grokcdp
+*.log
+*.jsonl
+/state/

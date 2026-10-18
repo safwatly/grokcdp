@@ -1,5 +1,5 @@
 // Package cdp controls only bot selection, composer clearing and voice buttons.
-package cdp
+package grokcdp
 
 import (
 	"context"
@@ -22,6 +22,7 @@ type Client struct {
 	id      int
 	session string
 	Version string
+	Guard   func() error
 }
 
 func Open() (*Client, error) {
@@ -137,6 +138,9 @@ type Bot struct {
 
 func BotName(label string) string { return strings.TrimSpace(strings.SplitN(label, ",", 2)[0]) }
 func Match(bots []Bot, query string) (Bot, error) {
+	if strings.TrimSpace(query) == "" {
+		return Bot{}, errors.New("bot name is required")
+	}
 	var matches []Bot
 	for _, b := range bots {
 		if strings.HasPrefix(strings.ToLower(b.Name), strings.ToLower(query)) {
@@ -168,6 +172,11 @@ func (c *Client) Snapshot() (Snapshot, error) {
 	return s, e
 }
 func (c *Client) click(selector string) error {
+	if c.Guard != nil {
+		if e := c.Guard(); e != nil {
+			return e
+		}
+	}
 	q, _ := json.Marshal(selector)
 	var p struct {
 		X, Y  float64
@@ -193,6 +202,11 @@ func (c *Client) Select(b Bot) error {
 func (c *Client) Start() error  { return c.click(`button[aria-label="Start voice chat"]`) }
 func (c *Client) Hangup() error { return c.click(`button[aria-label="Hang up"]`) }
 func (c *Client) Clear() error {
+	if c.Guard != nil {
+		if e := c.Guard(); e != nil {
+			return e
+		}
+	}
 	// Native setters trigger React's input handler without Enter or Send.
 	return c.Eval(`(()=>{for(const e of [...document.querySelectorAll('textarea,[contenteditable="true"]')].filter(e=>e.getClientRects().length).slice(-1)){if(e.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'')}else{e.textContent=''}e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward',data:null}))}return true})()`, nil)
 }
