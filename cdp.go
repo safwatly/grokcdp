@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -49,6 +50,9 @@ func Open() (*Client, error) {
 	}
 	w.SetReadLimit(4 << 20)
 	c := &Client{conn: w, Version: v.Browser}
+	if b, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${Version}", "grok-bot").Output(); err == nil {
+		c.Version = strings.TrimSpace(string(b))
+	}
 	var targets struct {
 		TargetInfos []struct{ TargetID, Type, URL string }
 	}
