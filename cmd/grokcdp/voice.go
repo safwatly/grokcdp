@@ -169,6 +169,9 @@ func voiceSwitch(c *grokcdp.Client, query string) (result map[string]any, err er
 		if err != nil {
 			result["error"] = err.Error()
 		}
+		if logs := c.MediaErrors(); len(logs) > 0 {
+			result["media_diagnostics"] = logs
+		}
 		_ = voiceWrite("last-switch.json", result)
 		f, x := os.OpenFile(filepath.Join(voiceState, "switches.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if x == nil {
@@ -185,6 +188,9 @@ func voiceSwitch(c *grokcdp.Client, query string) (result map[string]any, err er
 		}
 		if e = c.SelectBot(b.Name); e != nil {
 			return nil, voiceFail(voiceLiveFailed, e)
+		}
+		if e = c.WatchMediaErrors(); e != nil {
+			return nil, voiceFail(voiceCDPDown, e)
 		}
 		if e = c.Live(true); e != nil {
 			if attempt == 3 {
