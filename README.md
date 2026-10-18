@@ -1,8 +1,8 @@
 # grokcdp
 
-A Go package and CLI for the Grok Bot Electron UI. Audio devices, routing,
-rooms, feedback, phone state and watchdog policy belong to the separate
-`../patchbay` repository.
+A Go package and CLI for the Grok Bot Electron UI and its live-voice
+orchestration. Audio devices, routing, rooms, meters, cues and watchdog policy
+belong to the separate `../patchbay` repository.
 
 History was preserved with `git subtree split --prefix=internal/cdp` from
 Patchbay through commit `181002e`; original CDP changes include `49b209f` and
@@ -31,10 +31,23 @@ go build -o ~/bin/grokcdp ./cmd/grokcdp
 - `grokcdp status [--json]`: cdp_up, app_version, selected_bot, live,
   composer_length and bots. No audio or phone state.
 - `grokcdp selftest`: non-invasive selector and loopback listener checks.
+- `grokcdp voice <bot> [--json]`: unique case-insensitive prefix; safely ends
+  any existing live session, selects the bot, starts live voice, then executes
+  `~/bin/patchbay route grok on`. It retries up to three times.
+- `grokcdp voice off`: ends live voice, clears the composer, then executes
+  `~/bin/patchbay route grok off`.
+- `grokcdp voice status`: Grok UI voice state (without changing routing).
 
 Output is JSON for all commands; `--json` is accepted for scripts. Exit codes:
 0 success; 1 unexpected failure; 2 usage or unknown/ambiguous bot;
-3 CDP/launch unavailable; 4 mutation lock busy; 5 UI operation/selftest failed.
+3 CDP/launch unavailable; 4 mutation lock busy; 5 UI/live operation failed;
+6 routing failed; 7 health is unsafe or unknown.
+
+`voice` takes both the Patchbay switch lock and the shared Grok UI lock,
+records results in `~/.local/state/patchbay/switches.jsonl`, and preserves the
+existing `PATCHBAY_REQUIRE_IDLE` and `PATCHBAY_NO_ALERT` aliases (the preferred
+idle variable is `GROKCDP_REQUIRE_IDLE=1`). With either idle variable set it
+checks hub health immediately before every UI mutation. It never sends text.
 
 Never sends chat messages, presses Enter, clicks Send, places or answers calls.
 Set `GROKCDP_REQUIRE_IDLE=1` for live tests: rechecks hub health immediately

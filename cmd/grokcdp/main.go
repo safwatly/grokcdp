@@ -64,8 +64,11 @@ func idle() error {
 }
 
 func run(args []string) (any, int, error) {
+	if len(args) > 0 && args[0] == "voice" {
+		return voiceRun(args[1:])
+	}
 	if len(args) == 0 {
-		return nil, 2, errors.New("usage: grokcdp launch|bots|select <bot>|live on|off|status|selftest")
+		return nil, 2, errors.New("usage: grokcdp launch|bots|select <bot>|live on|off|status|selftest|voice")
 	}
 	cmd := args[0]
 	args = args[1:]
@@ -137,6 +140,7 @@ func main() {
 	if e == nil {
 		code = 0
 	} else {
+		code = voiceExit(e, code)
 		fmt.Fprintln(os.Stderr, e)
 		if v == nil {
 			v = map[string]any{"ok": false, "exit_code": code, "error": e.Error()}
