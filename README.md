@@ -69,3 +69,8 @@ an orchestrator enforce safety immediately before every UI mutation.
 `Launch(restart, idleCallback)` supports guarded one-time CDP recovery for
 Patchbay; refuses to kill an app with working CDP and records its restart budget
 in ~/.local/state/grokcdp/restart-used. The CLI never requests restart.
+
+## Configuration
+
+- `GROKCDP_HEALTH_URL`: hub health endpoint checked before guarded live actions. Defaults to `http://127.0.0.1:8787/health`.
+- `XAUTHORITY`: X authority file used when launching the app. Defaults to `~/.Xauthority` for the current user.

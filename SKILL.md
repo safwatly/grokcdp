@@ -6,12 +6,12 @@ description: >-
 ---
 # Grok voice
 
-Run these on `the Grok Bot host`:
+Run these on the machine that runs the Grok Bot app:
 
 ```sh
-ssh the Grok Bot host '~/bin/grokcdp voice status --json'
-ssh the Grok Bot host '~/bin/grokcdp voice <bot> --json'
-ssh the Grok Bot host '~/bin/grokcdp voice off'
+~/bin/grokcdp voice status --json
+~/bin/grokcdp voice <bot> --json
+~/bin/grokcdp voice off
 ```
 
 | Exit | Meaning |

@@ -78,7 +78,7 @@ func Launch(restart bool, idle func() error) (any, error) {
 	}
 	defer log.Close()
 	cmd := exec.Command("/usr/bin/grok-bot", "--remote-debugging-port=9230", "--remote-debugging-address=127.0.0.1")
-	cmd.Env = append(os.Environ(), "DISPLAY=:0", "XAUTHORITY=/home/user/.Xauthority", "XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus")
+	cmd.Env = append(os.Environ(), "DISPLAY=:0", "XAUTHORITY="+xauthority(), "XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Stdout = log
 	cmd.Stderr = log
@@ -95,4 +95,13 @@ func Launch(restart bool, idle func() error) (any, error) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	return nil, (errors.New("app launched but CDP did not become available"))
+}
+
+// xauthority returns the X authority file: $XAUTHORITY when set, otherwise
+// ~/.Xauthority for the current user.
+func xauthority() string {
+	if x := os.Getenv("XAUTHORITY"); x != "" {
+		return x
+	}
+	return filepath.Join(os.Getenv("HOME"), ".Xauthority")
 }

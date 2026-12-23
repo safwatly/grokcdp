@@ -102,7 +102,7 @@ func voiceHealthIdle(b []byte) bool {
 func voiceIdle() error {
 	ctx, c := context.WithTimeout(context.Background(), 4*time.Second)
 	defer c()
-	req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:8787/health", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", healthURL(), nil)
 	r, e := http.DefaultClient.Do(req)
 	if e != nil {
 		return voiceFail(voiceUnsafe, errors.New("health unavailable; refusing live action"))

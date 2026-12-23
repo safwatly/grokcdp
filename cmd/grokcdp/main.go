@@ -50,7 +50,7 @@ func healthIdle(b []byte) bool {
 func idle() error {
 	ctx, c := context.WithTimeout(context.Background(), 4*time.Second)
 	defer c()
-	req, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:8787/health", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", healthURL(), nil)
 	r, e := http.DefaultClient.Do(req)
 	if e != nil {
 		return (errors.New("health unavailable; refusing live action"))
@@ -153,4 +153,13 @@ func main() {
 	enc.SetIndent("", "  ")
 	enc.Encode(v)
 	os.Exit(code)
+}
+
+// healthURL is the hub health endpoint checked before guarded live actions.
+// Set GROKCDP_HEALTH_URL to override the loopback default.
+func healthURL() string {
+	if u := os.Getenv("GROKCDP_HEALTH_URL"); u != "" {
+		return u
+	}
+	return "http://127.0.0.1:8787/health"
 }
