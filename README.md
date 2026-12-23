@@ -60,6 +60,39 @@ Launch uses DISPLAY=:0, XAUTHORITY=~/.Xauthority, XDG_RUNTIME_DIR=/run/user/1000
 and DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus, with a detached
 session and log at ~/.local/state/grokcdp/app.log. It sets no audio defaults.
 
+## Export a bot
+
+The desktop exporter is a separate Python command. It uses the signed-in Grok
+Bot renderer and reads the matching transcript replica from the app profile.
+Launch the intended profile with CDP bound to `127.0.0.1`. For the default
+profile, `grokcdp launch` starts CDP on port `9230` when the app can launch.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r cmd/grokcdp-export/requirements.txt
+.venv/bin/python cmd/grokcdp-export/main.py 'Bot name' \
+  --port 9230 \
+  --profile "${XDG_CONFIG_HOME:-$HOME/.config}/Grok Bot" \
+  --output "$HOME/grok-exports/default"
+```
+
+Use Python 3.9 or newer. You can pass an exact bot name or ID. For a secondary
+profile, supply its CDP port, user data directory, and a separate archive root.
+The command checks that the transcript replica belongs to the account signed
+in on the chosen port. Run one exporter per app instance at a time because it
+uses the current conversation view.
+
+Each bot folder contains the scrolled conversation, structured local transcript,
+About text, visible routine details, and the library inventory and downloaded
+files. Chat attachments found in the replica are linked at their sequence
+positions. The exporter uses the app's original file reads, so it does not open
+a save dialog. Routine credentials are omitted.
+
+See `export-status.json` for transcript coverage and file failures. The scrolled
+capture covers what the UI loaded and the replica can be a limited tail. Files
+older than the replica that lack an attachment record may only appear in the
+library. Library types without a supported file read are reported as incomplete.
+
 ## Package
 
 `Open`, `Snapshot`/`Status`, `SelectBot`, `Live`, `Selftest` and `Close` provide
