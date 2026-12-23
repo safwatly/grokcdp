@@ -2,3 +2,5 @@
 *.log
 *.jsonl
 /state/
+__pycache__/
+.venv/
