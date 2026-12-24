@@ -55,10 +55,12 @@ class GrokPage:
             "(async()=>await window.desktop.main[" + json.dumps(method) + "](" + json.dumps(arguments) + "))()"
         )
 
-    def find_bot(self, query):
-        roster = self.evaluate("""[...document.querySelectorAll('button[data-agent-id][aria-label]')]
+    def sidebar_bots(self):
+        return self.evaluate("""[...document.querySelectorAll('button[data-agent-id][aria-label]')]
             .map(b => ({id: b.dataset.agentId, name: b.getAttribute('aria-label').split(',')[0].trim()}))""")
-        matches = {bot['id']: bot['name'] for bot in roster
+
+    def find_bot(self, query):
+        matches = {bot['id']: bot['name'] for bot in self.sidebar_bots()
                    if query.casefold() in (bot['id'].casefold(), bot['name'].casefold())}
         if len(matches) != 1:
             raise RuntimeError("Expected one bot matching the name or ID in the current account")
@@ -411,9 +413,8 @@ def capture_about_and_routines(page, out, bot_name):
     return routines
 
 
-def read_cached_transcript(profile, account_id, bot_id, bot_name):
+def account_cache(profile, account_id):
     store = profile / "sand-client-persistence"
-    suffix = f".transcript.replicas.{bot_id}"
     prefix = "sand.client.slice.account."
     for path in store.glob("*.blob"):
         try:
@@ -421,14 +422,44 @@ def read_cached_transcript(profile, account_id, bot_id, bot_name):
             key = base64.b32decode(name + "=" * (-len(name) % 8)).decode()
         except ValueError:
             continue
-        if not key.startswith(prefix) or not key.endswith(suffix):
+        if not key.startswith(prefix):
             continue
-        if unquote(key[len(prefix):-len(suffix)]) != account_id:
-            continue
-        entries = json.loads(path.read_text())["value"]["entries"]
-        entries.sort(key=lambda entry: (entry.get("seq") is None, entry.get("seq") or 0))
-        return {"source": "local transcript replica", "totalEntries": len(entries),
-                "chats": [{"agentId": bot_id, "name": bot_name, "entries": entries}]}
+        key = key[len(prefix):]
+        if key.endswith(".roster.last-roster"):
+            scope, cache_key = key.removesuffix(".roster.last-roster"), "roster.last-roster"
+        else:
+            scope, separator, bot_id = key.rpartition(".transcript.replicas.")
+            if not separator:
+                continue
+            cache_key = f"transcript.replicas.{bot_id}"
+        if unquote(scope) == account_id:
+            yield cache_key, path
+
+
+def list_bots(page, profile, account_id):
+    cache = dict(account_cache(profile, account_id))
+    sidebar = {bot["id"]: bot["name"] for bot in page.sidebar_bots()}
+    roster_path = cache.get("roster.last-roster")
+    roster = json.loads(roster_path.read_text())["value"]["rows"] if roster_path else []
+    names = {row["id"]: row["name"] for row in roster}
+    for bot_id, name in sidebar.items():
+        names.setdefault(bot_id, name)
+    return sorted(({
+        "id": bot_id,
+        "name": name,
+        "in_sidebar": bot_id in sidebar,
+        "has_cached_transcript": f"transcript.replicas.{bot_id}" in cache,
+    } for bot_id, name in names.items()), key=lambda bot: (bot["name"].casefold(), bot["id"]))
+
+
+def read_cached_transcript(profile, account_id, bot_id, bot_name):
+    target = f"transcript.replicas.{bot_id}"
+    for key, path in account_cache(profile, account_id):
+        if key == target:
+            entries = json.loads(path.read_text())["value"]["entries"]
+            entries.sort(key=lambda entry: (entry.get("seq") is None, entry.get("seq") or 0))
+            return {"source": "local transcript replica", "totalEntries": len(entries),
+                    "chats": [{"agentId": bot_id, "name": bot_name, "entries": entries}]}
     raise RuntimeError("No transcript replica for this bot and the signed-in account in the supplied profile")
 
 
@@ -488,24 +519,32 @@ def capture_transcript(page, out, max_scroll_steps):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bot", help="exact bot name or ID in the running profile")
+    parser.add_argument("bot", nargs="?", help="exact bot name or ID in the running profile")
+    parser.add_argument("--list", action="store_true", help="list bot names and IDs as JSON without exporting")
     parser.add_argument("--profile", type=Path, required=True, help="running app's user data directory")
-    parser.add_argument("--output", type=Path, required=True, help="archive root for this account")
+    parser.add_argument("--output", type=Path, help="archive root for this account (required for export)")
     parser.add_argument("--port", type=int, default=9230, help="local CDP port (default: 9230)")
     parser.add_argument("--max-scroll-steps", type=int, default=250, help="maximum scroll actions (default: 250)")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535 or args.max_scroll_steps < 1:
         parser.error("port must be 1–65535 and max-scroll-steps must be positive")
+    if args.list and args.bot is not None:
+        parser.error("omit the bot argument when listing")
+    if not args.list and (args.bot is None or args.output is None):
+        parser.error("a bot name or ID and --output are required for export")
     os.umask(0o077)
     page = GrokPage(args.port)
     try:
         account = page.account_id()
+        profile = args.profile.expanduser()
+        if args.list:
+            print(json.dumps(list_bots(page, profile, account), ensure_ascii=False, indent=2))
+            return
         page.bot_id, bot_name = page.find_bot(args.bot)
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", page.bot_id):
             raise RuntimeError("Unexpected bot ID")
         out = args.output.expanduser() / f"{file_name(bot_name)}_{page.bot_id}"
         page.select_bot()
-        profile = args.profile.expanduser()
         read_cached_transcript(profile, account, page.bot_id, bot_name)
         for subdirectory in ("attachments", "library/files", "routines"):
             (out / subdirectory).mkdir(mode=0o700, parents=True, exist_ok=True)
