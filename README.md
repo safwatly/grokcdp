@@ -82,6 +82,13 @@ The command checks that the transcript replica belongs to the account signed
 in on the chosen port. Run one exporter per app instance at a time because it
 uses the current conversation view.
 
+To discover bot IDs programmatically, pass `--list` without a bot name or
+output directory. The JSON combines the current sidebar with the signed-in
+account's cached roster, including bots in collapsed sections. It indicates
+whether each bot is in the sidebar and whether it has a local transcript
+replica. Expand the bot's sidebar section if needed, then pass its `id` as the
+bot argument to export it.
+
 Each bot folder contains the scrolled conversation, structured local transcript,
 About text, visible routine details, and the library inventory and downloaded
 files. Chat attachments found in the replica are linked at their sequence
