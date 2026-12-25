@@ -17,6 +17,13 @@ go test ./...
 go build -o ~/bin/grokcdp ./cmd/grokcdp
 ```
 
+Attach a local audio clip to a bot chat:
+
+```sh
+grokcdp attach 'Bot name' ./clip.opus --text 'Voicemail clip' --json
+grokcdp attach bot-id ./clip.opus --dry-run --json
+```
+
 ## Commands
 
 - `grokcdp launch`: start with CDP at **127.0.0.1:9230** when absent. If the
@@ -39,10 +46,17 @@ go build -o ~/bin/grokcdp ./cmd/grokcdp
 - `grokcdp voice off`: ends live voice, clears the composer, then executes
   `~/bin/patchbay route grok off`.
 - `grokcdp voice status`: Grok UI voice state (without changing routing).
+- `grokcdp attach <bot> <file> [--text <message>] [--dry-run|--no-send]`:
+  unique case-insensitive name prefix or exact bot ID. Selects the bot,
+  stages a local file on the chat composer (audio such as `.opus`, `.ogg`,
+  `.mp3`, `.m4a`, `.wav` is supported), optionally types a caption, then
+  clicks Send. `--dry-run` and `--no-send` stage the file and caption
+  without submitting. Live voice must be off. Files must be readable,
+  non-empty, and at most 25 MiB.
 
 Output is JSON for all commands; `--json` is accepted for scripts. Exit codes:
-0 success; 1 unexpected failure; 2 usage or unknown/ambiguous bot;
-3 CDP/launch unavailable; 4 mutation lock busy; 5 UI/live operation failed;
+0 success; 1 unexpected failure; 2 usage, unknown/ambiguous bot, or bad file;
+3 CDP/launch unavailable; 4 mutation lock busy; 5 UI/live/attach operation failed;
 6 routing failed; 7 health is unsafe or unknown.
 
 `voice` takes both the Patchbay switch lock and the shared Grok UI lock,
@@ -51,7 +65,8 @@ existing `PATCHBAY_REQUIRE_IDLE` and `PATCHBAY_NO_ALERT` aliases (the preferred
 idle variable is `GROKCDP_REQUIRE_IDLE=1`). With either idle variable set it
 checks hub health immediately before every UI mutation. It never sends text.
 
-Never sends chat messages, presses Enter, clicks Send, places or answers calls.
+`attach` is the only command that submits a chat message. Other commands never
+send chat messages, press Enter, click Send, place or answer calls.
 Set `GROKCDP_REQUIRE_IDLE=1` for live tests: rechecks hub health immediately
 before every UI mutation. Normal UI operations may be orchestrated during an
 existing call. Do not run standalone live tests while any call/Talk is active.
@@ -102,7 +117,7 @@ library. Library types without a supported file read are reported as incomplete.
 
 ## Package
 
-`Open`, `Snapshot`/`Status`, `SelectBot`, `Live`, `Selftest` and `Close` provide
+`Open`, `Snapshot`/`Status`, `SelectBot`, `Live`, `Attach`, `Selftest` and `Close` provide
 the driver. Acquire `Lock` for mutations; the lock is shared with Patchbay.
 Clients are sequential, not safe for concurrent requests. `Client.Guard` lets
 an orchestrator enforce safety immediately before every UI mutation.

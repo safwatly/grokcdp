@@ -1,4 +1,5 @@
-// Package cdp controls only bot selection, composer clearing and voice buttons.
+// Package cdp controls bot selection, composer clearing, voice buttons, and
+// attaching a local file to a bot chat.
 package grokcdp
 
 import (
@@ -18,12 +19,13 @@ import (
 const Endpoint = "http://127.0.0.1:9230"
 
 type Client struct {
-	conn      *websocket.Conn
-	id        int
-	session   string
-	Version   string
-	Guard     func() error
-	mediaLogs []string
+	conn        *websocket.Conn
+	id          int
+	session     string
+	Version     string
+	Guard       func() error
+	mediaLogs   []string
+	fileChooser chan int
 }
 
 func Open() (*Client, error) {
@@ -106,6 +108,7 @@ func (c *Client) call(method string, params any, out any) error {
 		}
 		if r.ID == 0 && r.Method != "" {
 			c.recordMediaLog(r.Method, r.Params)
+			c.recordFileChooser(r.Method, r.Params)
 			continue
 		}
 		if r.ID != c.id {
@@ -170,8 +173,14 @@ type Bot struct {
 
 func BotName(label string) string { return strings.TrimSpace(strings.SplitN(label, ",", 2)[0]) }
 func Match(bots []Bot, query string) (Bot, error) {
-	if strings.TrimSpace(query) == "" {
+	query = strings.TrimSpace(query)
+	if query == "" {
 		return Bot{}, errors.New("bot name is required")
+	}
+	for _, b := range bots {
+		if b.ID != "" && strings.EqualFold(b.ID, query) {
+			return b, nil
+		}
 	}
 	var matches []Bot
 	for _, b := range bots {
@@ -246,6 +255,36 @@ func (c *Client) Select(b Bot) error {
 }
 func (c *Client) Start() error  { return c.click(`button[aria-label="Start voice chat"]`) }
 func (c *Client) Hangup() error { return c.click(`button[aria-label="Hang up"]`) }
+
+func (c *Client) evalObject(expression string) (string, error) {
+	var r struct {
+		Result           struct{ ObjectID string }
+		ExceptionDetails json.RawMessage
+	}
+	if e := c.call("Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": false, "awaitPromise": true}, &r); e != nil {
+		return "", e
+	}
+	if len(r.ExceptionDetails) > 0 {
+		return "", errors.New("page evaluation failed")
+	}
+	return r.Result.ObjectID, nil
+}
+
+func (c *Client) recordFileChooser(method string, params json.RawMessage) {
+	if method != "Page.fileChooserOpened" || c.fileChooser == nil {
+		return
+	}
+	var p struct {
+		BackendNodeID int `json:"backendNodeId"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.BackendNodeID == 0 {
+		return
+	}
+	select {
+	case c.fileChooser <- p.BackendNodeID:
+	default:
+	}
+}
 func (c *Client) Clear() error {
 	if c.Guard != nil {
 		if e := c.Guard(); e != nil {
