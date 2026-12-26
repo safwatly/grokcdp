@@ -42,18 +42,25 @@ type AttachResult struct {
 	Error    string `json:"error,omitempty"`
 }
 
+type composerChip struct {
+	AriaLabel   string `json:"aria_label"`
+	InnerText   string `json:"inner_text"`
+	TextContent string `json:"text_content"`
+}
+
 type composerView struct {
-	FileInput         bool     `json:"file_input"`
-	FileInputDisabled bool     `json:"file_input_disabled"`
-	AttachButton      bool     `json:"attach_button"`
-	AttachDisabled    bool     `json:"attach_disabled"`
-	SendButton        bool     `json:"send_button"`
-	SendDisabled      bool     `json:"send_disabled"`
-	AttachmentCount   int      `json:"attachment_count"`
-	AttachmentNames   []string `json:"attachment_names"`
-	ComposerText      string   `json:"composer_text"`
-	Live              bool     `json:"live"`
-	ErrorText         string   `json:"error_text"`
+	FileInput         bool           `json:"file_input"`
+	FileInputDisabled bool           `json:"file_input_disabled"`
+	AttachButton      bool           `json:"attach_button"`
+	AttachDisabled    bool           `json:"attach_disabled"`
+	SendButton        bool           `json:"send_button"`
+	SendDisabled      bool           `json:"send_disabled"`
+	AttachmentCount   int            `json:"attachment_count"`
+	AttachmentNames   []string       `json:"attachment_names"`
+	Attachments       []composerChip `json:"attachments"`
+	ComposerText      string         `json:"composer_text"`
+	Live              bool           `json:"live"`
+	ErrorText         string         `json:"error_text"`
 }
 
 type attachUI interface {
@@ -64,18 +71,20 @@ type attachUI interface {
 	putFile(string) error
 	insertText(string) error
 	pressSend() error
+	unstage(composerView) error
 	checkGuard() error
 }
 
 type clientAttach struct{ c *Client }
 
-func (a clientAttach) snap() (Snapshot, error)      { return a.c.Snapshot() }
-func (a clientAttach) selectNamed(q string) error   { return a.c.SelectBot(q) }
-func (a clientAttach) clearComposer() error         { return a.c.clearAttachComposer() }
-func (a clientAttach) view() (composerView, error)  { return a.c.composerView() }
-func (a clientAttach) putFile(path string) error    { return a.c.putComposerFile(path) }
-func (a clientAttach) insertText(text string) error { return a.c.insertComposerText(text) }
-func (a clientAttach) pressSend() error             { return a.c.pressSend() }
+func (a clientAttach) snap() (Snapshot, error)         { return a.c.Snapshot() }
+func (a clientAttach) selectNamed(q string) error      { return a.c.SelectBot(q) }
+func (a clientAttach) clearComposer() error            { return a.c.clearAttachComposer() }
+func (a clientAttach) view() (composerView, error)     { return a.c.composerView() }
+func (a clientAttach) putFile(path string) error       { return a.c.putComposerFile(path) }
+func (a clientAttach) insertText(text string) error    { return a.c.insertComposerText(text) }
+func (a clientAttach) pressSend() error                { return a.c.pressSend() }
+func (a clientAttach) unstage(keep composerView) error { return a.c.restoreComposerAttachments(keep) }
 func (a clientAttach) checkGuard() error {
 	if a.c.Guard != nil {
 		return a.c.Guard()
@@ -120,12 +129,12 @@ func (c *Client) Attach(req AttachRequest) (AttachResult, error) {
 	return runAttach(clientAttach{c}, req)
 }
 
-func runAttach(ui attachUI, req AttachRequest) (AttachResult, error) {
+func runAttach(ui attachUI, req AttachRequest) (out AttachResult, err error) {
 	abs, size, err := ResolveAttachFile(req.Path)
 	if err != nil {
 		return AttachResult{}, err
 	}
-	out := AttachResult{File: abs, FileName: filepath.Base(abs), Bytes: size, Text: req.Text, DryRun: req.DryRun}
+	out = AttachResult{File: abs, FileName: filepath.Base(abs), Bytes: size, Text: req.Text, DryRun: req.DryRun}
 	s, err := ui.snap()
 	if err != nil {
 		return out, err
@@ -163,22 +172,33 @@ func runAttach(ui attachUI, req AttachRequest) (AttachResult, error) {
 	if !view.FileInput && view.AttachDisabled {
 		return out, errors.New("attach button is disabled")
 	}
+	keep := view
+	keep.AttachmentNames = append([]string(nil), view.AttachmentNames...)
+	keep.Attachments = append([]composerChip(nil), view.Attachments...)
+	staged := false
+	defer func() {
+		if !staged || (err == nil && !req.DryRun) {
+			return
+		}
+		_ = ui.unstage(keep)
+	}()
 	if err = ui.checkGuard(); err != nil {
 		return out, err
 	}
+	staged = true
 	if err = ui.putFile(abs); err != nil {
 		return out, err
 	}
 	view, err = waitComposer(ui, attachReadyTimeout, func(v composerView) bool {
-		return attachmentReady(v, out.FileName)
+		return attachmentStaged(v, keep, out.FileName)
 	})
 	if err != nil {
 		return out, err
 	}
-	if view.ErrorText != "" && !attachmentReady(view, out.FileName) {
+	if view.ErrorText != "" && !attachmentStaged(view, keep, out.FileName) {
 		return out, fmt.Errorf("attachment refused: %s", view.ErrorText)
 	}
-	if !attachmentReady(view, out.FileName) {
+	if !attachmentStaged(view, keep, out.FileName) {
 		if view.ErrorText != "" {
 			return out, fmt.Errorf("attachment was not accepted: %s", view.ErrorText)
 		}
@@ -225,17 +245,41 @@ func runAttach(ui attachUI, req AttachRequest) (AttachResult, error) {
 		return out, err
 	}
 	view, err = waitComposer(ui, sendDoneTimeout, func(v composerView) bool {
-		return v.AttachmentCount == 0 && strings.TrimSpace(v.ComposerText) == ""
+		return sendCompleted(v, keep, out.FileName)
 	})
 	if err != nil {
 		return out, err
 	}
-	if view.AttachmentCount != 0 || strings.TrimSpace(view.ComposerText) != "" {
+	if !sendCompleted(view, keep, out.FileName) {
 		return out, errors.New("message was not submitted")
 	}
 	out.Sent = true
 	out.OK = true
 	return out, nil
+}
+
+func attachmentChipName(chip composerChip) string {
+	if s := strings.TrimSpace(chip.AriaLabel); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(chip.TextContent); s != "" {
+		return s
+	}
+	return strings.TrimSpace(chip.InnerText)
+}
+
+func chipNames(chips []composerChip) []string {
+	names := make([]string, 0, len(chips))
+	for _, chip := range chips {
+		if name := attachmentChipName(chip); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func chipMatchKey(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(s), ""))
 }
 
 func attachmentReady(v composerView, name string) bool {
@@ -245,12 +289,33 @@ func attachmentReady(v composerView, name string) bool {
 	if name == "" {
 		return true
 	}
+	want := chipMatchKey(name)
 	for _, n := range v.AttachmentNames {
-		if strings.Contains(strings.ToLower(n), strings.ToLower(name)) {
+		if strings.Contains(chipMatchKey(n), want) {
 			return true
 		}
 	}
 	return v.AttachmentCount > 0 && len(v.AttachmentNames) == 0
+}
+
+func attachmentStaged(v, keep composerView, name string) bool {
+	if !attachmentReady(v, name) {
+		return false
+	}
+	if attachmentReady(keep, name) {
+		return v.AttachmentCount > keep.AttachmentCount
+	}
+	return true
+}
+
+func sendCompleted(v, keep composerView, name string) bool {
+	if strings.TrimSpace(v.ComposerText) != "" {
+		return false
+	}
+	if attachmentReady(keep, name) {
+		return v.AttachmentCount <= keep.AttachmentCount
+	}
+	return !attachmentReady(v, name)
 }
 
 func waitComposer(ui attachUI, timeout time.Duration, ready func(composerView) bool) (composerView, error) {
@@ -276,19 +341,35 @@ func waitComposer(ui attachUI, timeout time.Duration, ready func(composerView) b
 func (c *Client) composerView() (composerView, error) {
 	var v composerView
 	err := c.Eval(composerViewExpr, &v)
-	return v, err
+	if err != nil {
+		return v, err
+	}
+	if len(v.Attachments) > 0 {
+		v.AttachmentNames = chipNames(v.Attachments)
+		if v.AttachmentCount == 0 {
+			v.AttachmentCount = len(v.Attachments)
+		}
+	}
+	return v, nil
 }
 
 func (c *Client) clearAttachComposer() error {
-	if err := c.Clear(); err != nil {
+	return c.Clear()
+}
+
+func (c *Client) restoreComposerAttachments(keep composerView) error {
+	names := keep.AttachmentNames
+	if names == nil {
+		names = []string{}
+	}
+	keepJSON, err := json.Marshal(names)
+	if err != nil {
 		return err
 	}
-	if c.Guard != nil {
-		if err := c.Guard(); err != nil {
-			return err
-		}
+	if err := c.Eval(strings.Replace(restoreAttachmentsExpr, "KEEP_NAMES", string(keepJSON), 1), nil); err != nil {
+		return err
 	}
-	return c.Eval(clearAttachmentsExpr, nil)
+	return c.Clear()
 }
 
 func (c *Client) putComposerFile(path string) error {
@@ -413,7 +494,21 @@ const fileInputExpr = `(()=>{const inputs=[...document.querySelectorAll('input.s
 
 const clickAttachMenuExpr = `(()=>{const item=[...document.querySelectorAll('button,[role="menuitem"],[role="option"]')].find(e=>{const t=(e.innerText||e.getAttribute('aria-label')||'').trim().toLowerCase();return t==='attach files'||t==='attach file'||t==='add attachment'});if(!item)return false;item.click();return true})()`
 
-const clearAttachmentsExpr = `(()=>{for(const b of document.querySelectorAll('.sand-prompt-attachment button,.sand-prompt-attachments button')){if(b.getClientRects().length)b.click()}return true})()`
+const restoreAttachmentsExpr = `(()=>{
+const keep=KEEP_NAMES;
+const visible=e=>!!e&&!!e.getClientRects().length;
+const chips=[...document.querySelectorAll('.sand-prompt-attachment,.sand-prompt-attachments [role="listitem"],.sand-prompt-attachments > *')].filter(visible);
+const name=e=>{const aria=(e.getAttribute('aria-label')||'').trim();if(aria)return aria;const text=(e.textContent||'').trim();if(text)return text;return (e.innerText||'').trim()};
+const remain=keep.slice();
+for(const chip of chips){
+  const n=name(chip);
+  const i=remain.indexOf(n);
+  if(i>=0){remain.splice(i,1);continue}
+  const btn=[...chip.querySelectorAll('button')].find(b=>visible(b)&&/^remove\s/i.test(b.getAttribute('aria-label')||''))||[...chip.querySelectorAll('button')].find(visible);
+  if(btn)btn.click();
+}
+return true;
+})()`
 
 const composerViewExpr = `(()=>{
 const visible=e=>!!e&&!!e.getClientRects().length;
@@ -422,8 +517,9 @@ const file=[...document.querySelectorAll('input.sand-prompt-file-input,input[typ
 const attach=document.querySelector('.sand-prompt-attach,button[aria-label="Attach file"],button[aria-label="Composer actions"],.sand-prompt-actions-row button');
 const send=[...document.querySelectorAll('button[aria-label="Send message"],button.sand-prompt-send,.sand-prompt-send button,.sand-prompt-send')].find(visible);
 const chips=[...document.querySelectorAll('.sand-prompt-attachment,.sand-prompt-attachments [role="listitem"],.sand-prompt-attachments > *')].filter(visible);
-const names=chips.map(e=>(e.innerText||e.getAttribute('aria-label')||'').trim()).filter(Boolean);
+const attachments=chips.map(e=>({aria_label:(e.getAttribute('aria-label')||'').trim(),inner_text:(e.innerText||'').trim(),text_content:(e.textContent||'').trim()}));
+const names=attachments.map(c=>c.aria_label||c.text_content||c.inner_text).filter(Boolean);
 const ed=document.querySelector('.ProseMirror.sand-prompt-field,[contenteditable="true"][role="textbox"][aria-label="Prompt"]')||[...document.querySelectorAll('textarea,[contenteditable="true"]')].filter(visible).at(-1);
 const err=[...document.querySelectorAll('[role="alert"],[role="status"]')].map(e=>(e.innerText||'').trim()).find(t=>/too large|refused|couldn.t attach|failed to attach|limit/i.test(t))||'';
-return {file_input:file.length>0,file_input_disabled:file.length>0&&file.every(disabled),attach_button:visible(attach),attach_disabled:disabled(attach),send_button:!!send,send_disabled:disabled(send),attachment_count:chips.length,attachment_names:names,composer_text:ed?(ed.value??ed.textContent??''):'',live:visible(document.querySelector('button[aria-label="Hang up"]')),error_text:err};
+return {file_input:file.length>0,file_input_disabled:file.length>0&&file.every(disabled),attach_button:visible(attach),attach_disabled:disabled(attach),send_button:!!send,send_disabled:disabled(send),attachment_count:chips.length,attachment_names:names,attachments:attachments,composer_text:ed?(ed.value??ed.textContent??''):'',live:visible(document.querySelector('button[aria-label="Hang up"]')),error_text:err};
 })()`

@@ -18,6 +18,8 @@ import (
 
 const Endpoint = "http://127.0.0.1:9230"
 
+const startVoiceSelector = `button[aria-label="Start voice chat"],button[aria-label="Start voice input"]`
+
 type Client struct {
 	conn        *websocket.Conn
 	id          int
@@ -209,7 +211,7 @@ type Snapshot struct {
 
 func (c *Client) Snapshot() (Snapshot, error) {
 	var s Snapshot
-	e := c.Eval(`(()=>{const visible=e=>!!e&&!!e.getClientRects().length; const bots=[...document.querySelectorAll('button[data-agent-id][aria-label]')].map(e=>({name:e.getAttribute('aria-label').split(',')[0].trim(),label:e.getAttribute('aria-label'),id:e.getAttribute('data-agent-id')}));const editors=[...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(visible);const editor=editors.at(-1); const selected=document.querySelector('button[data-agent-id][aria-current="page"],button[data-agent-id][aria-pressed="true"],button[data-agent-id][data-state="active"]');return {live:visible(document.querySelector('button[aria-label="Hang up"]')),start_button:visible(document.querySelector('button[aria-label="Start voice chat"]')),composer_present:!!editor,composer_length:editor?(editor.value??editor.textContent??'').length:0,selected_bot:selected?.getAttribute('aria-label')?.split(',')[0]??document.querySelector('h1')?.textContent?.trim()??'',bots}})()`, &s)
+	e := c.Eval(`(()=>{const visible=e=>!!e&&!!e.getClientRects().length; const bots=[...document.querySelectorAll('button[data-agent-id][aria-label]')].map(e=>({name:e.getAttribute('aria-label').split(',')[0].trim(),label:e.getAttribute('aria-label'),id:e.getAttribute('data-agent-id')}));const editors=[...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(visible);const editor=editors.at(-1); const selected=document.querySelector('button[data-agent-id][aria-current="page"],button[data-agent-id][aria-pressed="true"],button[data-agent-id][data-state="active"]');return {live:visible(document.querySelector('button[aria-label="Hang up"]')),start_button:visible(document.querySelector('`+startVoiceSelector+`')),composer_present:!!editor,composer_length:editor?(editor.value??editor.textContent??'').length:0,selected_bot:selected?.getAttribute('aria-label')?.split(',')[0]??document.querySelector('h1')?.textContent?.trim()??'',bots}})()`, &s)
 	return s, e
 }
 func (c *Client) click(selector string) error {
@@ -253,7 +255,7 @@ func (c *Client) Select(b Bot) error {
 	}
 	return nil
 }
-func (c *Client) Start() error  { return c.click(`button[aria-label="Start voice chat"]`) }
+func (c *Client) Start() error  { return c.click(startVoiceSelector) }
 func (c *Client) Hangup() error { return c.click(`button[aria-label="Hang up"]`) }
 
 func (c *Client) evalObject(expression string) (string, error) {
