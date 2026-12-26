@@ -27,6 +27,12 @@ func TestBotParsing(t *testing.T) {
 	}
 }
 
+func TestStartVoiceSelectorAcceptsCurrentLabel(t *testing.T) {
+	if startVoiceSelector != `button[aria-label="Start voice chat"],button[aria-label="Start voice input"]` {
+		t.Fatalf("start selector = %s", startVoiceSelector)
+	}
+}
+
 func TestMediaLogCollectionIsStructural(t *testing.T) {
 	c := &Client{}
 	c.recordMediaLog("Log.entryAdded", json.RawMessage(`{"entry":{"text":"getUserMedia failed"}}`))

@@ -32,9 +32,9 @@ grokcdp attach bot-id ./clip.opus --dry-run --json
 - `grokcdp bots [--json]`: sidebar bot names/labels/IDs.
 - `grokcdp select <bot>`: unique case-insensitive prefix; requires live off,
   clears the old and selected composers. No message is submitted.
-- `grokcdp live on|off`: on clears the composer, clicks Start voice chat and
-  waits up to 15 seconds for Hang up. Off clicks Hang up and verifies it gone,
-  then clears the composer. This verifies UI state only.
+- `grokcdp live on|off`: on clears the composer, clicks Start voice chat or
+  Start voice input, and waits up to 15 seconds for Hang up. Off clicks Hang
+  up and verifies it gone, then clears the composer. This verifies UI state only.
 - `grokcdp status [--json]`: cdp_up, app_version, selected_bot, live,
   composer_length and bots. No audio or phone state.
 - `grokcdp probe`: read-only CDP report of visible audio-input devices and
@@ -50,9 +50,12 @@ grokcdp attach bot-id ./clip.opus --dry-run --json
   unique case-insensitive name prefix or exact bot ID. Selects the bot,
   stages a local file on the chat composer (audio such as `.opus`, `.ogg`,
   `.mp3`, `.m4a`, `.wav` is supported), optionally types a caption, then
-  clicks Send. `--dry-run` and `--no-send` stage the file and caption
-  without submitting. Live voice must be off. Files must be readable,
-  non-empty, and at most 25 MiB.
+  clicks Send. `--dry-run` and `--no-send` stage the file and caption,
+  confirm the composer accepted them, then remove the attachment they
+  staged without submitting. A failed attach also removes the chip it
+  staged. Attachments that were already in the composer stay in place.
+  Live voice must be off. Files must be readable, non-empty, and at most
+  25 MiB.
 
 Output is JSON for all commands; `--json` is accepted for scripts. Exit codes:
 0 success; 1 unexpected failure; 2 usage, unknown/ambiguous bot, or bad file;
