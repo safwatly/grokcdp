@@ -8,6 +8,7 @@ import (
 	"grokcdp"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -68,10 +69,13 @@ func run(args []string) (any, int, error) {
 		return voiceRun(args[1:])
 	}
 	if len(args) == 0 {
-		return nil, 2, errors.New("usage: grokcdp launch|bots|select <bot>|live on|off|status|probe|selftest|voice")
+		return nil, 2, errors.New("usage: grokcdp launch|bots|select <bot>|live on|off|status|probe|selftest|voice|attach <bot> <file>")
 	}
 	cmd := args[0]
 	args = args[1:]
+	if cmd == "attach" {
+		return attachRun(args)
+	}
 	valid := false
 	switch cmd {
 	case "launch", "bots", "status", "probe", "selftest":
@@ -131,6 +135,80 @@ func run(args []string) (any, int, error) {
 		return map[string]any{"ok": e == nil, "live": args[0] == "on"}, 5, e
 	}
 	return nil, 2, errors.New("invalid command")
+}
+
+type attachArgs struct {
+	bot, file, text string
+	dryRun          bool
+}
+
+func parseAttachArgs(args []string) (attachArgs, error) {
+	var out attachArgs
+	var pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--dry-run" || a == "--no-send":
+			out.dryRun = true
+		case a == "--text":
+			if i+1 >= len(args) {
+				return out, errors.New("usage: grokcdp attach <bot> <file> [--text <message>] [--dry-run|--no-send]")
+			}
+			i++
+			out.text = args[i]
+		case strings.HasPrefix(a, "--text="):
+			out.text = strings.TrimPrefix(a, "--text=")
+		case strings.HasPrefix(a, "-"):
+			return out, errors.New("invalid command or arguments")
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) != 2 || strings.TrimSpace(pos[0]) == "" || strings.TrimSpace(pos[1]) == "" {
+		return out, errors.New("usage: grokcdp attach <bot> <file> [--text <message>] [--dry-run|--no-send]")
+	}
+	out.bot, out.file = pos[0], pos[1]
+	return out, nil
+}
+
+func attachRun(args []string) (any, int, error) {
+	parsed, err := parseAttachArgs(args)
+	if err != nil {
+		return nil, 2, err
+	}
+	path, size, err := grokcdp.ResolveAttachFile(parsed.file)
+	if err != nil {
+		return nil, 2, err
+	}
+	unlock, e := grokcdp.Lock()
+	if e != nil {
+		return nil, 4, e
+	}
+	defer unlock()
+	c, e := grokcdp.Open()
+	if e != nil {
+		return map[string]any{"cdp_up": false}, 3, e
+	}
+	defer c.Close()
+	if os.Getenv("GROKCDP_REQUIRE_IDLE") == "1" {
+		c.Guard = idle
+	}
+	s, e := c.Snapshot()
+	if e != nil {
+		return nil, 3, e
+	}
+	if _, e = grokcdp.Match(s.Bots, parsed.bot); e != nil {
+		return nil, 2, e
+	}
+	result, e := c.Attach(grokcdp.AttachRequest{Bot: parsed.bot, Path: path, Text: parsed.text, DryRun: parsed.dryRun})
+	if result.File == "" {
+		result.File, result.Bytes = path, size
+	}
+	if e != nil {
+		result.OK = false
+		result.Error = e.Error()
+	}
+	return result, 5, e
 }
 func main() {
 	args := []string{}

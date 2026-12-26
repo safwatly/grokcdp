@@ -20,6 +20,11 @@ func TestBotParsing(t *testing.T) {
 	if _, e = Match(b, "missing"); e == nil {
 		t.Fatal("unknown allowed")
 	}
+	ids := []Bot{{Name: "Alpha", ID: "bot-1"}, {Name: "Beta", ID: "bot-2"}}
+	m, e = Match(ids, "bot-2")
+	if e != nil || m.Name != "Beta" {
+		t.Fatal(m, e)
+	}
 }
 
 func TestMediaLogCollectionIsStructural(t *testing.T) {
